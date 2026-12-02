@@ -171,6 +171,33 @@ class SS58TestCase(unittest.TestCase):
 
         self.assertEqual('47 is a reserved SS58 format', str(cm.exception))
 
+    def test_decode_reserved_prefix_high_bit(self):
+        # The SS58 spec reserves the 0b1xxxxxxx range of the first byte (identifier
+        # prefix >= 128); substrate rejects it as an unknown version. A matching
+        # checksum must not make such an address decode successfully.
+        import base58
+        from hashlib import blake2b
+
+        def craft(prefix_bytes: bytes, body: bytes, checksum_length: int) -> str:
+            data = prefix_bytes + body
+            checksum = blake2b(b'SS58PRE' + data).digest()[:checksum_length]
+            return base58.b58encode(data + checksum).decode()
+
+        public_key = bytes.fromhex(self.alice_keypair['public_key'][2:])
+
+        # 1-byte prefix with the reserved high bit set (0x80)
+        with self.assertRaises(ValueError) as cm:
+            ss58_decode(craft(b'\x80', public_key, 2))
+        self.assertEqual('Invalid SS58 format prefix', str(cm.exception))
+
+        # First byte 0xC0 has both high bits set; it must not be misread as a 2-byte
+        # identifier (which previously decoded as the Polkadot format 0).
+        with self.assertRaises(ValueError) as cm:
+            ss58_decode(craft(b'\xc0\x00', public_key, 2))
+        self.assertEqual('Invalid SS58 format prefix', str(cm.exception))
+
+        self.assertFalse(is_valid_ss58_address(craft(b'\x80', public_key, 2)))
+
     def test_invalid_ss58_format_check(self):
         with self.assertRaises(ValueError) as cm:
             ss58_decode('5GoKvZWG5ZPYL1WUovuHW3zJBWBP5eT8CbqjdRY4Q6iMaQua', valid_ss58_format=2)

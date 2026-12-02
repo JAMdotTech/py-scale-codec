@@ -53,6 +53,12 @@ def ss58_decode(address: str, valid_ss58_format: Optional[int] = None) -> str:
 
     address_decoded = base58.b58decode(address)
 
+    # The two most significant bits of the first byte encode the length of the SS58
+    # format identifier: 0b00xxxxxx is a 1-byte identifier and 0b01xxxxxx a 2-byte one.
+    # The 0b1xxxxxxx range (first byte >= 128) is reserved and not a valid address prefix.
+    if address_decoded[0] & 0b1000_0000:
+        raise ValueError("Invalid SS58 format prefix")
+
     if address_decoded[0] & 0b0100_0000:
         ss58_format_length = 2
         ss58_format = ((address_decoded[0] & 0b0011_1111) << 2) | (address_decoded[1] >> 6) | \
